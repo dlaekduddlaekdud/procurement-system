@@ -128,6 +128,92 @@ curl http://localhost:8081/actuator/health
 | `DB_PASSWORD` | `procurement` |
 | `SERVER_PORT` | `8081` |
 
+## API 따라 하기
+
+구매요청부터 월 마감까지 한 번에 실행해 보는 예시입니다. `demo` 프로필로 실행하면 계정, 품목, 공급사가 자동으로 등록됩니다. 기본 프로필에서는 등록되지 않습니다.
+
+```bash
+docker compose up -d --wait
+cd backend
+SPRING_PROFILES_ACTIVE=demo ./gradlew bootRun
+```
+
+| 계정 | 역할 | 비밀번호 |
+|---|---|---|
+| `requester@demo.local` | REQUESTER | `demo1234` |
+| `buyer@demo.local` | BUYER | `demo1234` |
+| `admin@demo.local` | ADMIN | `demo1234` |
+
+> 시연 전용 계정이므로 운영 환경에서는 `demo` 프로필을 사용하지 않습니다.
+
+아래 명령은 **빈 DB에서 처음 실행하는 경우**를 기준으로 하며, 이때 각 문서와 발주 라인의 ID는 모두 `1`입니다. 이미 데이터가 있다면 응답의 `data.id`로 URL의 ID를 바꿔야 합니다. 품목, 공급사, 창고 ID는 애플리케이션 시작 로그의 `[demo]` 줄에서 확인할 수 있습니다.
+
+새 터미널을 열고 순서대로 실행합니다.
+
+**1. 구매요청 작성** (노트북 10대)
+
+```bash
+curl -s -u requester@demo.local:demo1234 -H 'Content-Type: application/json' \
+  -d '{"title":"신규 입사자 노트북","purpose":"업무용 장비","lines":[{"itemId":1,"quantity":10,"estimatedUnitPrice":1500000}]}' \
+  http://localhost:8081/api/purchase-requests
+```
+
+**2. 구매요청 제출**
+
+```bash
+curl -s -u requester@demo.local:demo1234 -X POST http://localhost:8081/api/purchase-requests/1/submit
+```
+
+**3. 구매요청 승인**
+
+```bash
+curl -s -u buyer@demo.local:demo1234 -X POST http://localhost:8081/api/purchase-requests/1/approve
+```
+
+**4. 발주 생성**
+
+```bash
+curl -s -u buyer@demo.local:demo1234 -H 'Content-Type: application/json' \
+  -d '{"vendorId":1,"warehouseId":1}' \
+  http://localhost:8081/api/purchase-requests/1/purchase-order
+```
+
+**5. 발주 발송**
+
+```bash
+curl -s -u buyer@demo.local:demo1234 -X POST http://localhost:8081/api/purchase-orders/1/send
+```
+
+**6. 부분입고** (10대 중 6대)
+
+```bash
+curl -s -u buyer@demo.local:demo1234 -H 'Content-Type: application/json' \
+  -d '{"postingDate":"'$(date +%F)'","lines":[{"purchaseOrderLineId":1,"quantity":6}]}' \
+  http://localhost:8081/api/purchase-orders/1/goods-receipts
+```
+
+**7. 분할송장 접수** (4대, 접수와 동시에 3-Way Matching 실행)
+
+```bash
+curl -s -u buyer@demo.local:demo1234 -H 'Content-Type: application/json' \
+  -d '{"invoiceNumber":"INV-DEMO-001","invoiceDate":"'$(date +%F)'","postingDate":"'$(date +%F)'","lines":[{"purchaseOrderLineId":1,"quantity":4,"unitPrice":1500000}]}' \
+  http://localhost:8081/api/purchase-orders/1/invoices
+```
+
+**8. 월 마감** (이번 달을 마감하므로 이후 같은 달의 입고와 송장은 등록할 수 없음)
+
+```bash
+curl -s -u admin@demo.local:demo1234 -X POST http://localhost:8081/api/close-periods/$(date +%Y%m)/close
+```
+
+모든 응답은 `"success":true`이며, 실행 후 상태는 다음과 같습니다.
+
+| 항목 | 결과 |
+|---|---|
+| 3-Way Matching | `MATCHED` (발주 10, 입고 6, 송장 4) |
+| 미착 원장 | 입고 `+9,000,000`, 송장 상계 `-6,000,000` |
+| 월 마감 | `CLOSED`, 미착 잔액 `3,000,000` |
+
 ## 테스트
 
 ```bash
