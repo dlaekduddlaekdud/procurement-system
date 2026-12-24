@@ -42,3 +42,38 @@ dependencies {
 tasks.named('test') {
 	useJUnitPlatform()
 }
+
+// 성능 측정은 일반 테스트와 CI에 섞이지 않도록 소스셋을 분리한다.
+sourceSets {
+	benchmark {
+		compileClasspath += sourceSets.main.output
+		runtimeClasspath += sourceSets.main.output
+	}
+}
+
+configurations {
+	benchmarkImplementation.extendsFrom implementation
+	benchmarkRuntimeOnly.extendsFrom runtimeOnly
+}
+
+def configureBenchmark = { JavaExec task ->
+	task.group = 'benchmark'
+	task.classpath = sourceSets.benchmark.runtimeClasspath
+	task.mainClass = 'com.dayoung.procurement.benchmark.MonthlyCloseBenchmark'
+	task.javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	task.jvmArgs '-Xms2g', '-Xmx2g'
+	task.environment DB_HOST: 'localhost', DB_PORT: '3318', DB_NAME: 'procurement_bench',
+			DB_USERNAME: 'procurement', DB_PASSWORD: 'procurement'
+}
+
+tasks.register('benchmarkMigrate', JavaExec) {
+	description = '측정용 DB에 스키마만 만든다.'
+	configureBenchmark(it)
+}
+
+tasks.register('benchmarkClose', JavaExec) {
+	description = '2018년 1~12월 마감 시간을 측정한다.'
+	configureBenchmark(it)
+	args layout.buildDirectory.file('benchmark-close.csv').get().asFile.path
+	doFirst { layout.buildDirectory.get().asFile.mkdirs() }
+}
