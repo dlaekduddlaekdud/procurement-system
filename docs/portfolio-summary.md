@@ -6,9 +6,9 @@
 
 ## 2. 개발 기간 / 역할 / 기술 스택
 
-- 개발 기간: 2026-09-02 ~ 2026-09-03 핵심 기능 개발, 2026-12-23 테스트 DB 버전·demo 데이터·실행 예시 보완 (Git 커밋 일자 기준)
+- 개발 기간: 2026-09-02 ~ 2026-09-03 핵심 기능 개발, 2026-12-23 테스트 DB 버전·demo 데이터·실행 예시 보완, 2026-12-23 ~ 2026-12-24 월 마감 성능 측정·개선 (Git 커밋 일자 기준)
 - 역할: 백엔드 도메인 설계, API·DB 구현, 테스트, 문서화, CI·로컬 실행 환경 구성
-- 작업 형태 근거: 전체 58개 커밋의 작성자 이메일이 1개 계정으로 확인됨. 저장소만으로 공식 직책이나 협업 인원은 확인할 수 없음.
+- 작업 형태 근거: 전체 64개 커밋(병합 커밋 포함, `b1147bc` 기준)의 작성자 이메일이 1개 계정으로 확인됨. 저장소만으로 공식 직책이나 협업 인원은 확인할 수 없음.
 - 언어·런타임: Java 21
 - 프레임워크: Spring Boot 4.1.1, Spring Web MVC, Spring Data JPA, Spring Security, Validation, Actuator
 - 데이터베이스: MySQL 8.4, Flyway, Hibernate `ddl-auto=validate`
@@ -42,7 +42,7 @@ REQUESTER 구매요청 작성·수정·조회·제출
 
 근거: `purchase`, `receipt`, `invoice`, `matching`, `ledger`, `closing`, `audit` 패키지의 Service·Controller와 `README.md`
 
-## 4~5. 가장 가치 있는 핵심 기술 판단 3개와 판단별 근거
+## 4~5. 가장 가치 있는 핵심 기술 판단 4개와 판단별 근거
 
 ### 판단 1. 문서를 발주 라인으로 연결하고 누적값으로 3-Way Matching
 
@@ -179,16 +179,63 @@ REQUESTER 구매요청 작성·수정·조회·제출
 - 검증: `backend/src/test/java/com/dayoung/procurement/LedgerCorrectionApiTest.java`
 - 설계 기록: `docs/adr/0004-separate-cancellation-and-post-close-correction.md`
 
+### 판단 4. 측정으로 병목을 찾아 스냅샷 저장만 배치로 변경
+
+#### 문제
+
+- 원장 515,269건으로 2018년 12개월을 차례로 마감한 결과 전체 37.2초 중 스냅샷 저장이 26.2초(70.5%), 집계가 10.0초(26.9%)였음.
+- 스냅샷 키가 `IDENTITY`라 JPA가 INSERT를 묶지 못하고 한 건마다 DB를 왕복함.
+
+#### 왜 그렇게 설계했는지
+
+- 집계는 전체의 26.9%라 모두 없애도 저장을 줄이는 것보다 효과가 작음.
+- 키 생성 방식을 바꾸면 Hibernate 배치를 쓸 수 있지만, 저장 한 곳을 위해 스키마까지 변경해야 함.
+- `INSERT ... SELECT`는 잔액 검증이 엔티티에서 SQL로 옮겨가고 집계와 저장을 나눠 확인하기 어려움.
+
+#### 구현 방식
+
+- `CloseAccrualSnapshotRepository.insertAll()`에서 `JdbcTemplate` 배치로 1,000건씩 저장.
+- MySQL 드라이버의 `rewriteBatchedStatements`를 켜 여러 행을 INSERT 한 문장으로 전송.
+- 기존 마감 트랜잭션 안에서 저장해 실패 시 함께 롤백.
+
+#### 결과
+
+12개월 합계이며, 5회 측정의 중앙값.
+
+| 구간 | 개선 전 | 개선 후 | 변화 |
+|---|---:|---:|---:|
+| 스냅샷 저장 | 26.2초 | 1.4초 | 94.8% 감소 |
+| 집계 (변경 없음) | 10.0초 | 10.5초 | 5.2% 증가 |
+| 전체 마감 | 37.2초 | 12.6초 | **66.1% 감소** |
+
+- INSERT 문 실행 횟수: 182,739번 → 189번.
+- 앱과 DB를 한 장비에서 실행한 결과이므로 운영 환경의 개선 폭은 다를 수 있음.
+
+#### 검증 방법
+
+- 개선 전후 스냅샷 182,739건의 마감 월·발주 라인·잔액·통화가 모두 일치하는지 비교.
+- 1,001건을 기존 방식과 배치 방식으로 저장해 잔액이 같은지, INSERT가 배치당 한 번만 나가는지 통합 테스트로 검증.
+
+#### 실제 코드 파일 경로
+
+- 구현: `backend/src/main/java/com/dayoung/procurement/closing/repository/CloseAccrualSnapshotRepositoryImpl.java`
+- 구현: `backend/src/main/java/com/dayoung/procurement/closing/application/CloseSnapshotService.java`
+- 설정: `backend/src/main/resources/application.yaml`
+- 검증: `backend/src/test/java/com/dayoung/procurement/CloseAccrualSnapshotBatchInsertTest.java`
+- 측정 코드: `backend/src/benchmark/java/com/dayoung/procurement/benchmark/MonthlyCloseBenchmark.java`
+- 측정 기록: `docs/performance/monthly-close-baseline.md`, `docs/performance/monthly-close-batch-insert.md`
+- 설계 기록: `docs/adr/0005-batch-insert-close-snapshot.md`
+
 ## 6. 테스트 구성 및 실행 결과
 
-- 테스트 파일: `*Test.java` 42개
-- 테스트 범위: 도메인 상태 전이·금액 정책 단위 테스트, Repository·Service MySQL 통합 테스트, MockMvc API·인증·권한 테스트, Flyway 마이그레이션 테스트, 동시 입고·동시 마감 테스트, Scheduler·OpenAPI 문서 테스트.
+- 테스트 파일: `*Test.java` 43개
+- 테스트 범위: 도메인 상태 전이·금액 정책 단위 테스트, Repository·Service MySQL 통합 테스트, MockMvc API·인증·권한 테스트, Flyway 마이그레이션 테스트, 동시 입고·동시 마감 테스트, 스냅샷 배치 저장 테스트, Scheduler·OpenAPI 문서 테스트.
 - DB 환경: Testcontainers가 실제 MySQL 컨테이너를 기동하고 Spring Boot가 Flyway V1~V15와 JPA 스키마 검증을 수행.
 - 실행 명령: `cd backend && ./gradlew clean test --no-daemon`
-- 실행 시각: 2026-12-23 (로컬, MySQL 8.4)
-- 결과: 145개 실행, 실패 0, 오류 0, 건너뜀 0, `BUILD SUCCESSFUL`.
-- 깨끗한 전체 실행 시간: 2분 27초.
-- 추가 검증: 2026-12-23 GitHub Actions CI에서 실행 환경과 같은 MySQL 8.4로 전체 테스트 통과 (실행 ID `51275635117`, 커밋 `fb4a088`).
+- 실행 시각: 2026-12-24 (로컬, MySQL 8.4, 커밋 `b1147bc`)
+- 결과: 148개 실행, 실패 0, 오류 0, 건너뜀 0, `BUILD SUCCESSFUL`.
+- 깨끗한 전체 실행 시간: 53초.
+- 추가 검증: 2026-12-24 GitHub Actions CI에서 실행 환경과 같은 MySQL 8.4로 전체 테스트 통과 (실행 ID `51515795009`, 커밋 `b1147bc`).
 
 근거: `backend/src/test/java`, `backend/build/test-results/test`, `backend/build.gradle`
 
@@ -229,7 +276,7 @@ REQUESTER 구매요청 작성·수정·조회·제출
 ## 8. CI/CD / Docker / Swagger / DB migration 등 인프라 요소
 
 - CI: `main` push와 pull request에 GitHub Actions 실행. Ubuntu, Temurin Java 21, Gradle 캐시, `./gradlew test --no-daemon`, 15분 timeout 구성.
-- 실제 CI: 2026-09-03 조회 기준 최근 5개 CI 실행이 모두 성공. 최신 `main` push 실행 ID `33764474988`도 성공.
+- 실제 CI: 2026-12-24 조회 기준 최근 12개 CI 실행이 모두 성공. 최신 `main` push 실행 ID는 `51515795009`.
 - Docker: `compose.yaml`에 MySQL 8.4, 영속 볼륨, health check, 환경변수 기본값 구성. 애플리케이션 Dockerfile은 없음.
 - Swagger/OpenAPI: springdoc-openapi, Swagger UI, `/v3/api-docs`, HTTP Basic 보안 스키마, OpenAPI 문서 테스트 구성.
 - DB migration: Flyway V1~V15. 기준정보·사용자/역할·구매문서·입고·원장·마감·송장·대사·스냅샷·취소·재기표·감사 로그를 순차 관리.
@@ -245,21 +292,24 @@ REQUESTER 구매요청 작성·수정·조회·제출
 - 구매요청 생성 시 라인 추가와 라인 삭제는 가능하지만, 생성 후 별도 라인 추가·수정 API와 구매요청 취소 전이는 없음.
 - 세율은 코드에 10%로 고정되어 있으며 면세·영세율·품목별 세율을 지원하지 않음.
 - 이미 존재하는 `OPEN` 기간에 두 마감 요청이 정확히 겹치면 `insert ignore`의 공유 잠금을 배타 잠금으로 승격하는 과정에서 교착 가능성이 있음. ADR 0003에 명시된 현재 제약임.
+- 마감 집계는 누적 원장을 매달 처음부터 읽으므로 데이터가 쌓일수록 길어짐. 개선 후 전체 마감 시간의 83.4%를 차지함.
+- 미해결 HOLD 스냅샷은 한 건씩 저장하며, 측정 데이터에 HOLD가 없어 성능은 측정하지 못함.
 - 인증은 HTTP Basic 기반이며 토큰 인증, SSO, 계정 관리 API는 없음.
 - Docker 구성은 MySQL만 제공하며 애플리케이션 이미지 구성은 없음.
 - CI는 빌드·테스트까지만 수행하며 자동 배포 단계는 없음.
 
 ## 10. 채용 포트폴리오에서 강조할 객관적 근거
 
+- 월 마감 성능 개선: 원장 515,269건 기준 12개월 마감 37.2초 → 12.6초(66.1% 감소), 전후 스냅샷 182,739건 전건 일치.
 - 구매요청부터 월 마감·사후 정정까지 7개 업무 영역 패키지 연결: `purchase`, `receipt`, `invoice`, `matching`, `ledger`, `closing`, `audit`.
 - Controller의 HTTP 매핑 애너테이션 26개.
 - Flyway 마이그레이션 15개, 생성 테이블 22개.
-- 운영 코드 Java 파일 163개.
-- 테스트 파일 42개, 실제 실행 테스트 145개, 실패·오류·건너뜀 0.
+- 운영 코드 Java 파일 165개.
+- 테스트 파일 43개, 실제 실행 테스트 148개, 실패·오류·건너뜀 0.
 - 동시성 실DB 테스트 2개 핵심 시나리오: 마지막 잔여수량 동시 입고, 최초 수동·자동 동시 마감.
-- 핵심 설계 결정 ADR 4개.
-- Git 커밋 58개, 작성자 이메일 1개 계정.
-- 최근 GitHub Actions CI 5회 연속 성공(2026-09-03 조회 기준).
+- 핵심 설계 결정 ADR 5개.
+- Git 커밋 64개(병합 커밋 포함, `b1147bc` 기준), 작성자 이메일 1개 계정.
+- 최근 GitHub Actions CI 12회 연속 성공(2026-12-24 조회 기준).
 - 일관된 금액 정책: 수량 3자리, 금액 2자리, 세액 원 단위 미만 절사, 대사 허용 오차 `min(1%, 10,000원)`.
 
-수치 산출 근거: Git 이력, `backend/src/main/java`, `backend/src/test/java`, `backend/src/main/resources/db/migration`, Gradle JUnit XML 결과, GitHub Actions 실행 이력
+수치 산출 근거: Git 이력, `backend/src/main/java`, `backend/src/test/java`, `backend/src/main/resources/db/migration`, Gradle JUnit XML 결과, GitHub Actions 실행 이력, `docs/performance`
