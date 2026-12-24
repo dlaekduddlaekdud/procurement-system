@@ -75,7 +75,7 @@ public class MonthlyCloseBenchmark {
 		double totalMillis = (System.nanoTime() - startedAt) / 1_000_000.0;
 
 		double aggregateMillis = timer.millis("AccrualEntryRepository.findOutstandingBalancesThrough");
-		double saveMillis = timer.millis("CloseAccrualSnapshotRepository.saveAll");
+		double saveMillis = timer.millis("CloseAccrualSnapshotRepository.insertAll");
 		double holdMillis = timer.millis("MatchResultRepository.findAllByStatusIn")
 				+ timer.millis("CloseHoldSnapshotRepository.saveAll");
 		return jdbcTemplate.queryForObject("""

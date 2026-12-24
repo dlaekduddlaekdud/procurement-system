@@ -273,6 +273,7 @@ Testcontainers MySQL 환경에서 서비스, API, 마이그레이션, 동시성 
 - [ADR 0002: 금액과 부가세를 라인별로 계산하고 대사는 송장 수량 기준으로 안분한다](docs/adr/0002-line-level-tax-and-amount-policy.md)
 - [ADR 0003: 마감 상태와 실행 이력을 분리한다](docs/adr/0003-separate-close-period-and-run.md)
 - [ADR 0004: 마감 전 문서 취소와 마감 후 원장 정정을 분리한다](docs/adr/0004-separate-cancellation-and-post-close-correction.md)
+- [ADR 0005: 미착 잔액 스냅샷은 JDBC 배치로 저장한다](docs/adr/0005-batch-insert-close-snapshot.md)
 
 ## 현재 한계
 

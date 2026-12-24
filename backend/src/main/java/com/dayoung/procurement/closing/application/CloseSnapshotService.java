@@ -55,7 +55,7 @@ public class CloseSnapshotService {
 				.map(result -> new CloseHoldSnapshot(closeRun, result))
 				.toList();
 
-		accrualSnapshotRepository.saveAll(accrualSnapshots);
+		accrualSnapshotRepository.insertAll(accrualSnapshots);
 		holdSnapshotRepository.saveAll(holdSnapshots);
 	}
 }

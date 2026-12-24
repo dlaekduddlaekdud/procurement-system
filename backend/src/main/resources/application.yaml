@@ -5,6 +5,10 @@ spring:
     url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3308}/${DB_NAME:procurement}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Seoul
     username: ${DB_USERNAME:procurement}
     password: ${DB_PASSWORD:procurement}
+    hikari:
+      data-source-properties:
+        # 꺼져 있으면 JDBC 배치도 INSERT를 한 건씩 보낸다.
+        rewriteBatchedStatements: true
   jpa:
     hibernate:
       ddl-auto: validate
