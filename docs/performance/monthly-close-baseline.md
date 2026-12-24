@@ -3,6 +3,7 @@
 - 측정일: 2026-12-23
 - 대상: `CloseService.closeAutomatically()`로 2018년 1월부터 12월까지 순차 마감
 - 기준 코드: `f37fda9` (운영 코드 변경 없음)
+- 개선 후 결과: [스냅샷 배치 저장 적용 후](monthly-close-batch-insert.md)
 - 회차별 원시 측정값: [monthly-close-baseline.csv](monthly-close-baseline.csv) (`round=0`은 워밍업)
 
 ## 요약
@@ -133,6 +134,8 @@ Hibernate가 실행한 SQL을 그대로 사용했다. 각각 두 번 실행했�
 1. 회차마다 스냅샷, 실행 이력, 마감 기간을 비운다. 원장은 그대로 둔다.
 2. 1월부터 12월까지 차례로 마감한다.
 3. 워밍업 1회를 버리고 5회를 측정한다.
+
+아래 절차를 현재 코드로 실행하면 배치 저장을 적용한 결과가 나온다. 이 문서의 값을 재현하려면 `4106278` 커밋에서 실행한다.
 
 측정 코드는 `backend/src/benchmark`에 있으며 `./gradlew test`와 CI에서 실행되지 않는다. 구간별 시간은 리포지토리 빈을 감싸서 쟀다.
 
