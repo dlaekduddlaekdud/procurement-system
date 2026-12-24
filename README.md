@@ -90,6 +90,22 @@ amountTolerance = MIN(expectedAmount × 1%, 10,000원)
 
 `close_period`는 기간의 `OPEN/CLOSED` 상태를, `close_run`은 실행별 `attempt_no`와 `SUCCESS/FAILED/SKIPPED` 결과를 저장합니다. 실패 후 재실행은 새 attempt로 기록하고, 이미 닫힌 기간의 재실행은 결과를 바꾸지 않은 채 `SKIPPED` 이력을 남깁니다.
 
+## 성능 개선
+
+공개 구매 로그(BPI Challenge 2019)로 만든 원장 515,269건으로 2018년 12개월을 차례로 마감하며 시간을 측정했습니다. 가장 느린 구간은 스냅샷 저장(70.5%)이었습니다. `IDENTITY` 키 때문에 한 건씩 나가던 INSERT를 JDBC 배치로 바꿔 전체 마감 시간을 66.1% 줄였습니다.
+
+| 구간 | 개선 전 | 개선 후 | 변화 |
+|---|---:|---:|---:|
+| 스냅샷 저장 | 26.2초 | 1.4초 | 94.8% 감소 |
+| 집계 (변경 없음) | 10.0초 | 10.5초 | 5.2% 증가 |
+| 전체 마감 | 37.2초 | 12.6초 | **66.1% 감소** |
+
+- 12개월 합계이며, 5회 측정의 중앙값입니다.
+- 개선 전후 스냅샷 182,739건이 모두 일치하는 것을 확인했습니다.
+- 앱과 DB를 한 장비에서 실행한 결과이므로 운영 환경의 개선 폭은 다를 수 있습니다.
+
+자세한 내용은 [개선 전 측정](docs/performance/monthly-close-baseline.md), [개선 후 측정](docs/performance/monthly-close-batch-insert.md), [ADR 0005](docs/adr/0005-batch-insert-close-snapshot.md)에 있습니다.
+
 ## 기술 구성
 
 - Java 21
